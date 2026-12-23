@@ -8,6 +8,23 @@
 
 **Input**: User description: `--file StakeholderDocs/document-upload-and-management-feature.md`
 
+## Clarifications
+
+### Session 2026-12-22
+
+- Q: When a document is shared with a team, should access be granted to current
+  department members, current project members, or a fixed set of members from when it
+  was shared? → A: Current department members have access; access follows department
+  membership changes.
+- Q: Should document owners be able to revoke an existing user or department share,
+  immediately removing that recipient's access while leaving the document intact? →
+  A: Only administrators can revoke shares; revocation removes the access granted by
+  that share without deleting the document.
+- Q: Should this release provide a way to restore documents after storage failure, in
+  addition to permanently deleting documents when users confirm deletion? →
+  A: Provide recovery after storage failure, but keep user-confirmed deletions
+  permanent.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Upload and organize documents (Priority: P1)
@@ -83,7 +100,8 @@ an authorized document, and verify edit, replacement, and deletion permissions.
    returned.
 2. **Given** an authorized PDF or image, **When** the user chooses preview,
    **Then** it is viewable in the browser; other supported formats remain downloadable.
-3. **Given** a document owner, **When** they edit its metadata or replace its file,
+3. **Given** a document owner or a team lead, project manager, or administrator
+   authorized for the document, **When** they edit its metadata or replace its file,
    **Then** the current document reflects the change and unauthorized users cannot
    perform that action.
 4. **Given** an owner, team lead, project manager, or administrator with authority
@@ -95,18 +113,18 @@ an authorized document, and verify edit, replacement, and deletion permissions.
 
 ### User Story 4 - Share documents and receive updates (Priority: P2)
 
-An owner shares a document with selected people or a team, and recipients can find it
+An owner shares a document with selected people or a department, and recipients can find it
 in their shared documents and receive an in-app notification.
 
 **Why this priority**: Controlled sharing replaces unsafe informal distribution while
 remaining independently testable after document access is in place.
 
-**Independent Test**: Share a document with one user and one team, verify notifications
+**Independent Test**: Share a document with one user and one department, verify notifications
 and recipient access, and verify an unrelated user remains unable to access it.
 
 **Acceptance Scenarios**:
 
-1. **Given** an owner can share a document, **When** they share it with a user or team,
+1. **Given** an owner can share a document, **When** they share it with a user or department,
    **Then** recipients can find and access it in their shared documents and receive an
    in-app notification.
 2. **Given** a document is added to a project, **When** project members are eligible
@@ -114,6 +132,9 @@ and recipient access, and verify an unrelated user remains unable to access it.
 3. **Given** a document is shared, **When** a user outside the recipients and any
    independently authorized project or role-based access requests it, **Then** access
    is denied.
+4. **Given** an administrator revokes a user or department share, **When** a recipient
+   accesses the document, **Then** access granted by that share is removed and the
+   document remains; any independent project or role-based access is unchanged.
 
 ---
 
@@ -134,10 +155,34 @@ and verify an administrator can review activity and generate the specified repor
    **Then** the recent-documents widget shows their five most recently uploaded
    documents and the summary card shows their document count.
 2. **Given** document activity has occurred, **When** an administrator reviews
-   activity, **Then** upload, download, deletion, and sharing actions are represented.
+   activity, **Then** upload, download, deletion, sharing, share-revocation, and
+   restoration actions are represented.
 3. **Given** an administrator requests a document report, **When** the report is
    generated, **Then** it shows common document types, active uploaders, and access
    patterns.
+
+---
+
+### User Story 6 - Restore documents after storage failure (Priority: P2)
+
+An administrator restores documents and their metadata after accidental loss or
+corruption, without restoring documents that were permanently deleted by confirmation.
+
+**Why this priority**: Recovery supports confidence in document safety while respecting
+the explicit requirement that confirmed deletions are permanent.
+
+**Independent Test**: Simulate loss or corruption of a retained document, restore from
+an available recovery copy, and verify the document and its current access rules are
+available again while a permanently deleted document remains absent.
+
+**Acceptance Scenarios**:
+
+1. **Given** a retained document is lost or corrupted by a storage failure,
+   **When** an administrator restores it from an available recovery copy,
+   **Then** its content and metadata are restored and current access rules apply.
+2. **Given** a document was permanently deleted after confirmation,
+   **When** an administrator performs recovery, **Then** that document is not
+   restored.
 
 ### Edge Cases
 
@@ -146,7 +191,15 @@ and verify an administrator can review activity and generate the specified repor
 - A file is exactly at the 25 MB limit or just above it.
 - The malware scan cannot complete; the document remains unavailable and the user
   receives an error rather than a success message.
-- A user's project membership or team membership changes after a document is shared.
+- A user's project or department membership changes after a document is shared.
+- Department-share access follows current department membership; a person who leaves
+  the department loses that access, and a new department member gains it.
+- An administrator revokes a share; access through that share ends, while independent
+  project or role-based access remains unchanged.
+- A recovery copy is missing or unusable; the administrator receives an explicit
+  failure result and the system does not report a successful restoration.
+- A confirmed deletion is present in an older recovery copy; recovery does not make
+  that document available again.
 - A task or project is deleted or becomes inaccessible while associated documents
   exist.
 - Two documents have the same supplied filename or title.
@@ -205,16 +258,21 @@ and verify an administrator can review activity and generate the specified repor
   confirmation. Team leads MUST be able to delete documents uploaded by members of
   their team, project managers MUST be able to delete documents in their projects, and
   administrators MUST be able to delete any document. A deleted document MUST no
-  longer be accessible through search, shares, projects, or tasks.
+  longer be accessible through search, shares, projects, or tasks, and MUST NOT be
+  restored from a recovery copy.
 - **FR-017**: Document owners MUST be able to share documents with selected users or
-  teams. Recipients MUST be able to find shared documents in a Shared with Me view and
-  receive an in-app notification.
+  departments. A department share MUST grant access to current members of that
+  department, with access updated when department membership changes. Recipients MUST
+  be able to find shared documents in a Shared with Me view and receive an in-app
+  notification. The system MUST permit only administrators to revoke a user or
+  department share. Revocation MUST remove access granted by that share without
+  deleting the document or changing any independent access the recipient has.
 - **FR-018**: Users MUST receive an in-app notification when a new document is added
   to one of their projects.
 - **FR-019**: The dashboard MUST show each user's five most recently uploaded
   documents and the user's document count.
-- **FR-020**: The system MUST record document uploads, downloads, deletions, and
-  sharing actions for administrative review.
+- **FR-020**: The system MUST record document uploads, downloads, deletions, sharing,
+  share-revocation, and restoration actions for administrative review.
 - **FR-021**: Administrators MUST be able to generate reports of document types,
   active uploaders, and document access patterns.
 - **FR-022**: Document content MUST NOT be publicly accessible. All document list,
@@ -222,6 +280,10 @@ and verify an administrator can review activity and generate the specified repor
   enforce the requester's current authorization.
 - **FR-023**: The feature MUST work offline without sending documents to cloud
   services.
+- **FR-024**: Administrators MUST be able to restore document content and metadata
+  after unintentional loss or corruption from an available recovery copy. Restored
+  documents MUST use current authorization relationships. Recovery MUST NOT restore
+  documents permanently deleted by user confirmation.
 
 ### Key Entities
 
@@ -232,10 +294,10 @@ and verify an administrator can review activity and generate the specified repor
 - **Project**: A work area with members and documents that are available according to
   project membership and role.
 - **Task**: A project work item that may have related documents.
-- **Document Share**: A permission relationship granting selected users or teams
+- **Document Share**: A permission relationship granting selected users or departments
   access to a document.
-- **Document Activity**: A record of an upload, download, deletion, or sharing action
-  for administrative review.
+- **Document Activity**: A record of an upload, download, deletion, sharing,
+  share-revocation, or restoration action for administrative review.
 
 ## Success Criteria *(mandatory)*
 
@@ -255,18 +317,24 @@ and verify an administrator can review activity and generate the specified repor
   during the first three months after release.
 - **SC-009**: Users can complete the normal upload initiation flow in no more than
   three in-app actions and receive a clear result for every file.
+- **SC-010**: After a simulated storage failure, an administrator can restore a
+  retained document's content and metadata from an available recovery copy, while a
+  permanently deleted document remains unavailable.
 
 ## Assumptions
 
 - This release serves the existing web application and its authenticated employee
   roles; a separate mobile application is not included.
-- Existing project membership, team membership, and role assignments are the source
-  for determining project and team access.
-- A team share grants access to members of the selected team. Category labels organize
-  documents but do not grant access by themselves.
+- Existing project membership, department membership, and role assignments determine
+  project and department access. Teams in the current application are department-based.
+- A team share means sharing with a department, and access follows current department
+  membership. Category labels organize documents but do not grant access by themselves.
 - Documents have one current file. Version history, recovery after permanent
   deletion, collaborative editing, approval workflows, quotas, templates, and external
   storage integrations are out of scope.
+- Recovery from unintentional storage failure uses the latest available recovery copy;
+  this training feature does not promise a fixed recovery time or maximum data-loss
+  interval.
 - If an upload batch contains invalid files, valid files may complete independently;
   each file's outcome is reported separately.
 - The training release remains offline-capable and is not certified as production
