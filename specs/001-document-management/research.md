@@ -1,0 +1,153 @@
+# Research: Document Upload and Management
+
+**Date**: 2026-12-23
+**Scope**: Resolve design choices required by the approved feature specification.
+
+## Decision: Local file storage with a private staging area
+
+**Decision**: Store accepted files outside web-accessible paths under a configurable
+local root. Generate an opaque unique storage key; keep the original file name only as
+display/download metadata. Stage files in a private quarantine directory, enforce
+server-side size and extension checks, scan them, and only then promote clean files to
+the accepted store.
+
+**Rationale**: The application is offline-first and the feature explicitly requires
+local filesystem storage. Microsoft ASP.NET Core guidance recommends dedicated
+non-web-root upload storage, app-generated filenames, extension and size checks, and
+malware scanning before storing uploaded content.
+
+**Alternatives considered**:
+
+- Store documents under `wwwroot`: rejected because static-file middleware can serve
+  files without authorization.
+- Use submitted names as paths: rejected because names are user-controlled and may
+  collide or contain path manipulation.
+- Send uploads to a cloud scanner/storage provider: rejected because cloud services
+  violate the offline training constraint.
+
+**Reference**: [Upload files in ASP.NET Core](https://learn.microsoft.com/en-us/aspnet/core/mvc/models/file-uploads?view=aspnetcore-10.0)
+
+## Decision: Local, configurable malware scanner; fail closed
+
+**Decision**: Define a narrow scanner interface with a Windows local-engine adapter
+configured by an operator. The adapter reports clean, malicious, or indeterminate.
+Accept only a clean result. Missing configuration, timeout, scanner failure, or
+indeterminate results reject the upload, remove the staged payload, and display a
+clear error. Keep signatures and scanner operation local; the application sends no
+file content off-device. Tests use a deterministic fake scanner.
+
+**Rationale**: File extension, MIME type, and signature validation do not establish
+that a file is malware-free. The project does not include a scanner package or
+service. Microsoft's MpCmdRun documentation describes a Windows-only command-line
+scanner and says it must run in an elevated command prompt; therefore the application
+must not assume it can safely launch this tool under the normal web process identity.
+The deployment must verify an approved local scanning method and its permissions.
+
+**Alternatives considered**:
+
+- Treat extension or MIME validation as a malware scan: rejected; it does not scan
+  content.
+- Call a remote scanning service: rejected by offline/no-cloud requirements.
+- Run MpCmdRun directly without checking process permissions: rejected because the
+  published command-line usage requires elevation, which should not be granted to the
+  web application implicitly.
+- Allow uploads when the scanner is unavailable: rejected because that would violate
+  the mandatory scan requirement and could misrepresent safety.
+
+**Deployment limitation**: A local scanner and current offline signatures are
+prerequisites. On a machine without a usable scanner, the feature deliberately cannot
+accept uploads. This is a safe failure, not a scanner bypass.
+
+**References**:
+
+- [ASP.NET Core file upload security considerations](https://learn.microsoft.com/en-us/aspnet/core/mvc/models/file-uploads?view=aspnetcore-10.0)
+- [Use the command line to manage Microsoft Defender Antivirus](https://learn.microsoft.com/en-us/defender-endpoint/command-line-arguments-microsoft-defender-antivirus)
+
+## Decision: Recovery copy is local and best-effort, not disaster recovery
+
+**Decision**: For each accepted file, keep a separate local recovery copy and a
+validated manifest of the document metadata required for restoration. Recovery is an
+administrator-only workflow. Restore the content and metadata only when a valid copy
+exists, and evaluate current project, department, role, and share authorization when
+access resumes. Preserve a deletion record so old copies cannot resurrect documents
+permanently deleted after confirmation. A missing or corrupt copy is an explicit
+failure.
+
+**Rationale**: The specification calls for administrator recovery after accidental
+loss/corruption but excludes deleted-document recovery and does not define an RTO or
+RPO. Local copies maintain offline operation, but cannot protect against loss of the
+entire device or storage volume. The UI and docs must not promise off-device recovery.
+
+**Alternatives considered**:
+
+- Use cloud backup: rejected by the offline-only constraint.
+- Restore deleted files from any old copy: rejected because confirmed deletion is
+  permanent.
+- Claim hardware-disaster recovery from another directory on the same device:
+  rejected because a single device/volume failure can destroy both copies.
+
+**Operational assumption**: The recovery root is separately configurable and
+permissions-restricted. Operators may point it to a separate local volume for better
+resilience, but the feature does not require network or cloud storage.
+
+## Decision: Move schema management to EF Core migrations
+
+**Decision**: Add EF Core migrations for existing and new tables. Replace runtime
+`EnsureCreated` with migration-based initialization or an explicit migration command.
+Provide a documented backup and baseline/adoption procedure for databases previously
+created by `EnsureCreated`; never silently delete an existing training database.
+
+**Rationale**: The application currently calls `EnsureCreated`. Microsoft documents
+that `EnsureCreated` initializes only an empty schema, does not update an existing
+schema, and does not work well alongside migrations. A planned transition is needed
+before adding document tables. The current model also seeds several timestamps with
+`DateTime.UtcNow`; migration work must make seed values deterministic so model
+snapshots do not change on every run.
+
+**Alternatives considered**:
+
+- Keep `EnsureCreated` and expect it to add tables: rejected; it does not update an
+  existing database.
+- Drop and recreate every existing database without notice: rejected because local
+  users may have changed training data.
+- Mix `EnsureCreated` and migrations: rejected by EF Core guidance.
+- Generate migration snapshots from moving `HasData` timestamps: rejected because
+  changing seed values can create spurious migration differences.
+
+**Reference**: [EF Core Create and Drop APIs](https://learn.microsoft.com/en-us/ef/core/managing-schemas/ensure-created)
+
+## Decision: Reuse existing identity, project, department, and notification data
+
+**Decision**: Use integer user/project/task keys consistent with the current model.
+Derive current role and department from the database, not caller-supplied values or
+stale client state. Reuse `ProjectMember` and project-manager relationships. Treat
+`User.Department` as the dynamic department-share group because no Team entity exists.
+Extend the notification service/type for document notifications.
+
+**Rationale**: This preserves existing application semantics and allows membership
+changes to take effect on the next authorization check. It also avoids introducing a
+second team membership source.
+
+**References**: `ContosoDashboard/Models/User.cs`,
+`ContosoDashboard/Models/ProjectMember.cs`,
+`ContosoDashboard/Services/ProjectService.cs`,
+`ContosoDashboard/Services/NotificationService.cs`.
+
+## Decision: Use focused relational and filesystem tests
+
+**Decision**: Add a test project using xUnit and SQLite in-memory for relational
+service tests. Use temporary filesystem roots and a fake scanner for deterministic
+validation of upload, authorization, deletion, and recovery paths. Run a small
+LocalDB/manual acceptance matrix for migration and app-host integration.
+
+**Rationale**: The repository currently has no test project. The feature has important
+authorization and data integrity behavior that should not be validated only by UI
+smoke tests. SQLite provides relational constraints without requiring LocalDB for
+each fast test; LocalDB remains necessary for provider/migration verification.
+
+**Alternatives considered**:
+
+- No tests because none exist: rejected by the project constitution's verification
+  principle.
+- Test only with EF InMemory: rejected for relational constraint and transaction
+  scenarios.
