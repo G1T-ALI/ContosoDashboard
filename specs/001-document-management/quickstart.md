@@ -7,8 +7,11 @@ training application for production use.
 
 - Windows development environment with .NET 10 SDK and SQL Server LocalDB.
 - Repository restored and built.
-- A configured local malware scanner and current offline signatures. If the scanner
-  cannot return a clean result, uploads must fail closed.
+- A configured local malware scanner accessible to the web application. If the
+  scanner cannot return a clean result, uploads remain unavailable.
+- `ContosoDashboard/appsettings.json` defaults `isBackgroundScanEnabled` to `false`.
+  Set it to `true` only when Azure Queue Storage, the Functions worker, and shared
+  private quarantine access are configured.
 - Writable, access-restricted local upload and recovery directories outside
   `wwwroot`; neither directory is committed to source control.
 - A backup of any existing LocalDB data before adopting EF migrations.
@@ -17,14 +20,18 @@ training application for production use.
 
 1. Review the migration/adoption instructions in the implementation documentation.
    Back up the existing `ContosoDashboard` LocalDB before applying schema changes.
-2. Set the private upload root, recovery root, and scanner configuration using local
-   configuration or environment variables. Do not put uploaded content under
-   `wwwroot`.
+2. Set `isBackgroundScanEnabled` and the private upload/quarantine/accepted/recovery
+   roots and scanner configuration using local configuration or environment
+   variables. Keep the flag false for offline inline scanning; malformed explicit
+   values must surface as configuration errors, not fall back to another mode. For
+   background mode, obtain approval for the Azure deployment profile, then configure
+   the Queue connection, queue names, Functions host, and shared quarantine mount for
+   both processes. Do not put uploaded content under `wwwroot`.
 3. From the repository root, restore and build:
 
    ```powershell
-   dotnet restore .\ContosoDashboard\ContosoDashboard.csproj
-   dotnet build .\ContosoDashboard\ContosoDashboard.csproj
+   dotnet restore .\ContosoDashboard.sln
+   dotnet build .\ContosoDashboard.sln
    ```
 
 4. Run automated tests:
@@ -46,16 +53,25 @@ training application for production use.
 
 ### Upload and validation
 
-1. Upload a PDF under 25 MB with title, category, tags, and project.
-2. Confirm progress and success feedback and verify the document appears in the list,
-   project view, task view when attached, and the five-item recent-documents widget.
-3. Verify the file exists only in the configured private location and cannot be
-   fetched by guessing its filesystem path.
-4. Attempt an unsupported extension, a file over 25 MB, and a scanner test payload
-   recognized by the configured scanner. Each must be rejected with clear feedback,
-   and no rejected content may be available through a document view or download.
-5. Disable or misconfigure the scanner and verify uploads fail closed with a visible
-   scanner-unavailable error.
+1. With `isBackgroundScanEnabled=false`, upload a clean PDF under 25 MB with title,
+   category, tags, and project. Confirm the request returns only after scanning and
+   successful persistence; verify the file appears as available.
+2. With `isBackgroundScanEnabled=true`, upload a clean PDF and confirm the response
+   reports pending. Verify it is absent from normal lists, search, preview, and
+   download until the Azure Queue-triggered Function scans it clean and promotes it.
+3. Confirm changing the setting affects only new uploads; in-flight inline work
+   completes inline and queued background jobs continue even if the flag is turned
+   off.
+4. Verify queue messages contain only the version and opaque scan-job ID, not file
+   bytes, original filenames, or filesystem paths.
+5. Verify the file exists only in configured private locations and cannot be fetched
+   by guessing its filesystem path.
+6. Attempt an unsupported extension, a file over 25 MB, and a scanner test payload
+   recognized as malicious. Each must be rejected with clear feedback, and no
+   rejected content may be available through a document view or download.
+7. Remove or misconfigure the scanner and verify both modes fail closed with a
+   visible scanner error. In background mode, separately stop the queue/worker and
+   verify files remain pending and unavailable until retry or terminal failure.
 
 ### Search, preview, and authorization
 
@@ -73,8 +89,8 @@ training application for production use.
 
 ### Persistence, failure handling, and recovery
 
-1. Force database persistence to fail after a clean scan; verify staged and accepted
-   files are cleaned up and no document record is reported as successful.
+1. Force database persistence to fail after an inline clean scan; verify staged and
+   accepted files are cleaned up and no document record is reported as successful.
 2. Replace a file with a valid scanned file, then try a rejected replacement; the
    previously accepted file must remain intact after a rejected replacement.
 3. Restore a retained document after simulated content loss. Verify metadata and

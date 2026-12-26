@@ -18,22 +18,70 @@ Represents one current uploaded file and its searchable metadata.
 | UploadedByUserId | integer | Required foreign key to User. |
 | ProjectId | nullable integer | Optional foreign key to Project. |
 | TaskId | nullable integer | Optional foreign key to TaskItem; when set, use the task's actual project association. |
-| ScanProvider | string | Required for available files; identifies the local scanner that returned clean. |
-| ScannedAtUtc | datetime | Required for available files. |
+| ScanExecutionMode | string/enum | Required immutable per file generation; `Inline` or `Background`, captured from `isBackgroundScanEnabled` at upload acceptance. |
+| AvailabilityState | string/enum | Required; `PendingScan`, `Available`, `Rejected`, or `Failed`. Only `Available` documents are discoverable or readable. |
+| ScanState | string/enum | Required; `Pending`, `InProgress`, `Clean`, `Malicious`, `Indeterminate`, or `Failed`. A document is never available unless `ScanState=Clean`. |
+| ScanProvider | nullable string | Set when a scan result is recorded; identifies the configured scanner. Null while background scanning is pending. |
+| ScannedAtUtc | nullable datetime | Set when a scan outcome is recorded; UTC. Null while background scanning is pending. |
+| GenerationNumber | integer | Required positive generation number; increments when the current file is replaced. Scan results apply only to the matching generation. |
 
 ### Validation and lifecycle
 
 - Accept only the allowlisted PDF, Office, plain-text, JPEG, and PNG file extensions.
   Validate the file content as well as the supplied extension and content type.
-- A document is not visible, searchable, downloadable, or previewable until it has
-  passed scanning and its file and metadata have been committed.
+- Every uploaded file generation requires a malware scan. `Inline` means the upload
+  request waits for the scanner; `Background` means the generation is persisted as
+  `PendingScan` and queued. Neither mode exposes content or metadata to normal
+  document queries before a clean result and successful promotion.
+- For inline scanning, scan the private staged file before committing the document as
+  `Available/Clean`; malicious, indeterminate, or failed scans remain unavailable and
+  produce an explicit per-file error. For background scanning, only the matching
+  generation's clean worker result can transition `PendingScan` to `Available/Clean`.
+- Capture `ScanExecutionMode` once at upload acceptance. A later configuration change
+  affects new generations only and cannot skip or change a scan already in progress.
+- `ScanProvider` and `ScannedAtUtc` are null only while a background scan is pending
+  or in progress, or when no final scan outcome is recorded. They are populated for
+  terminal scan outcomes; only `Clean` can coexist with `Available`.
 - Staging payloads and rejected files are not durable documents; remove them after
   rejection or failed persistence.
 - A document has one current file. Replacement overwrites the active file only after
-  validation and scanning succeed; there is no version history.
+  validation and a clean scan succeed using the generation's captured execution mode;
+  there is no version history.
 - User-confirmed deletion removes the active file and recovery copy. Retain the
   minimum deletion activity/tombstone needed to prevent restoration from an older
   recovery copy.
+
+## DocumentScanJob
+
+Represents asynchronous scan work only for generations whose captured
+`ScanExecutionMode` is `Background`.
+
+| Field | Type | Constraints / behavior |
+|---|---|---|
+| ScanJobId | GUID/string | Primary key; stable opaque identifier used by queue messages. |
+| DocumentId | integer | Required foreign key to Document. |
+| GenerationNumber | integer | Required; must match the document generation being scanned. |
+| State | string/enum | Required; queued, processing, clean, malicious, indeterminate, or failed. |
+| AttemptCount | integer | Non-negative; bounded by configured retry policy. |
+| LeaseExpiresAtUtc | nullable datetime | Allows a crashed worker's processing claim to be safely reclaimed. |
+| CreatedAtUtc / UpdatedAtUtc | datetime | Required UTC timestamps. |
+
+Each job has a unique `(DocumentId, GenerationNumber)` pair. Duplicate delivery is
+idempotent; stale generations cannot publish an old result.
+
+## ScanOutboxMessage
+
+Durable intent to publish one background scan job to Azure Queue Storage.
+
+| Field | Type | Constraints / behavior |
+|---|---|---|
+| ScanOutboxMessageId | integer/GUID | Primary key. |
+| ScanJobId | GUID/string | Required reference to one `DocumentScanJob`; unique. |
+| State | string/enum | Required; pending or dispatched. |
+| CreatedAtUtc / DispatchedAtUtc | datetime | Required creation time; dispatch time is nullable. |
+
+Inline generations do not create a scan job or outbox message. Queue messages contain
+only a version and opaque scan job ID, not document content, user filenames, or paths.
 
 ## DocumentTag
 
@@ -104,6 +152,8 @@ revoked share or a document with a deletion tombstone.
 - Task 0..1—many Document; task documents also carry the task's project association.
 - Document 1—many DocumentTag.
 - Document 1—many DocumentShare.
+- Document 1—many DocumentScanJob by file generation; at most one job per generation.
+- DocumentScanJob 1—0..1 ScanOutboxMessage.
 - User 1—many DocumentShare as recipient or sharer.
 - Document and User may have many DocumentActivity events; activity survives document
   deletion.

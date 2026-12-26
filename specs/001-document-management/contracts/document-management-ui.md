@@ -33,8 +33,17 @@ deletion status before opening content. A request never serves files from `wwwro
   per file; server-side validation is authoritative.
 - Each file has an independent outcome. A clean scan and successful persistence are
   required before showing a success state.
-- Scanner unavailable, scanner failure, unsupported content, oversize, storage failure,
-  or database failure returns a clear per-file error and does not expose a document.
+- With `isBackgroundScanEnabled=false`, the upload request scans each private staged
+  file inline and returns its final result; it must not report success before a clean
+  scan and persistence complete.
+- With `isBackgroundScanEnabled=true`, the upload response identifies the file as
+  pending scan. The uploader may query its status; the UI reports success only after
+  the background worker records a clean result and the file is promoted.
+- Scanner unavailable, scan timeout/failure/indeterminate result, detected malware,
+  unsupported content, oversize, storage failure, or database failure returns a clear
+  per-file error or terminal failure and does not expose the file.
+- The upload-time execution mode is fixed for that file generation; configuration
+  changes affect only later uploads. A clean scan is required in both modes.
 - The client cannot choose `UploadedByUserId`, scan result, storage key, or access
   grants; the server derives these from trusted state and current records.
 

@@ -18,13 +18,13 @@
 
 **Purpose**: Establish scope, obtain required approvals, and create the project/test/worker structure.
 
-- [ ] T001 Resolve and record project-owner approval of the offline/constitution exception and align spec.md FR-023 to the Azure Queue Storage/Azure Functions scan-required path in `specs/001-document-management/spec.md` and `specs/001-document-management/plan.md` (pre-implementation gate)
-- [ ] T002 Reconcile the superseded local/synchronous scanning guidance in `specs/001-document-management/research.md`, `specs/001-document-management/data-model.md`, and `specs/001-document-management/quickstart.md` with the immutable per-generation policy and asynchronous worker design in `specs/001-document-management/plan.md` (pre-implementation gate)
-- [ ] T003 Create the Azure Functions isolated-worker project `ContosoDashboard.ScanWorker/ContosoDashboard.ScanWorker.csproj` and worker source directories `ContosoDashboard.ScanWorker/Functions/`, `ContosoDashboard.ScanWorker/Services/`
-- [ ] T004 [P] Create the xUnit test project `ContosoDashboard.Tests/ContosoDashboard.Tests.csproj` with the web project, Azure Functions worker project, EF SQLite, and Azure Queue test dependencies
+- [ ] T001 Resolve and record project-owner approval for the opt-in Azure background-scan deployment profile and verify its offline/constitution exception is accurately scoped in `specs/001-document-management/spec.md` and `specs/001-document-management/plan.md` before enabling that profile
+- [ ] T002 Verify `spec.md`, `plan.md`, `research.md`, `data-model.md`, `quickstart.md`, and `contracts/document-management-ui.md` consistently require a clean scan in both inline and background modes before implementation
+- [ ] T003 Create the shared scanner library `ContosoDashboard.DocumentScanning/ContosoDashboard.DocumentScanning.csproj` and the Azure Functions isolated-worker project `ContosoDashboard.ScanWorker/ContosoDashboard.ScanWorker.csproj`
+- [ ] T004 [P] Create the xUnit test project `ContosoDashboard.Tests/ContosoDashboard.Tests.csproj` with web, shared scanner, and Azure Functions worker references plus EF SQLite and Azure Queue test dependencies
 - [ ] T005 [P] Add Azure Storage Queue client packages and scan-worker package references in `ContosoDashboard/ContosoDashboard.csproj` and `ContosoDashboard.ScanWorker/ContosoDashboard.ScanWorker.csproj`
-- [ ] T006 [P] Configure solution and project references in `ContosoDashboard.sln` and project files so the web app, worker, and test project compile together
-- [ ] T007 [P] Add default scan configuration and private storage roots in `ContosoDashboard/appsettings.json`, `ContosoDashboard/appsettings.Development.json`, and `ContosoDashboard.ScanWorker/appsettings.json`, with `"isDocumentScanEnabled": false`
+- [ ] T006 [P] Configure solution and project references in `ContosoDashboard.sln` and project files so the web app, shared scanner library, worker, and test project compile together
+- [ ] T007 [P] Add `"isBackgroundScanEnabled": false` to `ContosoDashboard/appsettings.json`, private storage roots to the web configuration, and background worker/queue settings to `ContosoDashboard.ScanWorker/appsettings.json`
 - [ ] T008 [P] Add ignored local upload, quarantine, accepted, recovery, and test output directories in `.gitignore` and document operator setup in `specs/001-document-management/quickstart.md`
 
 ---
@@ -37,23 +37,23 @@
 
 - [ ] T009 Stabilize time-dependent seed values in `ContosoDashboard/Data/ApplicationDbContext.cs` and replace `EnsureCreated` with EF Core migration initialization or an explicit migration command in `ContosoDashboard/Program.cs`
 - [ ] T010 [P] Create the baseline/adoption EF Core migration and snapshot under `ContosoDashboard/Data/Migrations/` for existing LocalDB databases without deleting existing users, projects, tasks, or seed data
-- [ ] T011 [P] Add document entity properties and constraints in `ContosoDashboard/Models/Document.cs` and `ContosoDashboard/Data/ApplicationDbContext.cs` for data-model.md fields: `Document.DocumentId`, `Document.Title`, `Document.Description`, `Document.Category`, `Document.OriginalFileName`, `Document.StorageKey`, `Document.ContentType`, `Document.FileSizeBytes`, `Document.UploadedAtUtc`, `Document.UploadedByUserId`, `Document.ProjectId`, `Document.TaskId`, `Document.ScanProvider`, and `Document.ScannedAtUtc`
+- [ ] T011 [P] Add document entity properties and constraints in `ContosoDashboard/Models/Document.cs` and `ContosoDashboard/Data/ApplicationDbContext.cs` for data-model.md fields: `Document.DocumentId`, `Document.Title`, `Document.Description`, `Document.Category`, `Document.OriginalFileName`, `Document.StorageKey`, `Document.ContentType`, `Document.FileSizeBytes`, `Document.UploadedAtUtc`, `Document.UploadedByUserId`, `Document.ProjectId`, `Document.TaskId`, `Document.ScanExecutionMode`, `Document.AvailabilityState`, `Document.ScanState`, `Document.ScanProvider`, `Document.ScannedAtUtc`, and `Document.GenerationNumber`
 - [ ] T012 [P] Add `DocumentTag` with the unique normalized `(DocumentId, Tag)` constraint and data-model.md fields `DocumentTag.DocumentTagId`, `DocumentTag.DocumentId`, and `DocumentTag.Tag` in `ContosoDashboard/Models/DocumentTag.cs` and `ContosoDashboard/Data/ApplicationDbContext.cs`
 - [ ] T013 [P] Add `DocumentShare` with exactly-one-target and revocation fields from data-model.md: `DocumentShare.DocumentShareId`, `DocumentShare.DocumentId`, `DocumentShare.RecipientUserId`, `DocumentShare.Department`, `DocumentShare.SharedByUserId`, `DocumentShare.SharedAtUtc`, `DocumentShare.RevokedByUserId`, and `DocumentShare.RevokedAtUtc` in `ContosoDashboard/Models/DocumentShare.cs`
 - [ ] T014 [P] Add append-only `DocumentActivity` fields from data-model.md: `DocumentActivity.DocumentActivityId`, `DocumentActivity.DocumentId`, `DocumentActivity.ActorUserId`, `DocumentActivity.Action`, `DocumentActivity.OccurredAtUtc`, `DocumentActivity.TargetType`, and `DocumentActivity.Details` in `ContosoDashboard/Models/DocumentActivity.cs`
-- [ ] T015 [P] Add immutable per-generation scan fields and availability/scan outcome enums in `ContosoDashboard/Models/Document.cs`, including `ScanRequired`, `GenerationNumber`, `AvailabilityState`, `ScanState`, and generation/provider timestamps
+- [ ] T015 [P] Add immutable per-generation `ScanExecutionMode` and availability/scan outcome enums in `ContosoDashboard/Models/Document.cs`, including `GenerationNumber`, `AvailabilityState`, `ScanState`, and nullable provider/result timestamps
 - [ ] T016 [P] Add `DocumentScanJob` and `ScanOutboxMessage` models with stable job ID, generation, dispatch state, attempt/lease/timestamp fields, and poison/terminal state in `ContosoDashboard/Models/DocumentScanJob.cs` and `ContosoDashboard/Models/ScanOutboxMessage.cs`
 - [ ] T017 [P] Add database indexes for document uploads/projects/tasks/categories/tags/shares/activity and a unique index on `Document.StorageKey` in `ContosoDashboard/Data/ApplicationDbContext.cs`
-- [ ] T018 [P] Implement strict `isDocumentScanEnabled` configuration binding in `ContosoDashboard/Services/DocumentScanConfiguration.cs`: absent means false, malformed explicit values surface a configuration error, and no invalid value becomes NotRequired
-- [ ] T019 [P] Implement focused interfaces `IFileStorageService`, `IScanQueuePublisher`, and `IDocumentRecoveryService` with private quarantine/accepted/recovery operations in `ContosoDashboard/Services/IFileStorageService.cs`, `ContosoDashboard/Services/IScanQueuePublisher.cs`, and `ContosoDashboard/Services/IDocumentRecoveryService.cs`
+- [ ] T018 [P] Implement strict `isBackgroundScanEnabled` configuration binding in `ContosoDashboard/Services/DocumentScanConfiguration.cs`: absent means false/inline; malformed explicit values surface a configuration error
+- [ ] T019 [P] Implement focused interfaces `IFileStorageService`, shared `IDocumentScanner`, `IScanQueuePublisher`, and `IDocumentRecoveryService`, plus the configured local scanner adapter in `ContosoDashboard.DocumentScanning/` and private quarantine/accepted/recovery operations in the web project
 - [ ] T020 Implement local private filesystem storage and safe opaque-key operations in `ContosoDashboard/Services/LocalFileStorageService.cs`, including staging, promotion, atomic replace, deletion, recovery copy, and restricted orphan cleanup
 - [ ] T021 [P] Implement Azure Queue publication and versioned `{ messageVersion, scanJobId }` payloads in `ContosoDashboard/Services/AzureQueueScanPublisher.cs`; keep file bytes and paths out of queue messages
 - [ ] T022 Implement transactional durable scan outbox dispatch/retry in `ContosoDashboard/Services/ScanOutboxDispatcher.cs` and register it with bounded retry in `ContosoDashboard/Program.cs`
 - [ ] T023 [P] Implement current-record authorization helpers in `ContosoDashboard/Services/DocumentAuthorizationService.cs` for owner, administrator, team lead, project manager, project/task membership, direct share, and current department share access
 - [ ] T024 [P] Add authorization-checked `GET /documents/{documentId:int}/download` and preview endpoints in `ContosoDashboard/Program.cs`, never serving paths from `wwwroot`
-- [ ] T025 [P] Implement a scan-job worker interface and isolated worker host in `ContosoDashboard.ScanWorker/Services/ScanJobProcessor.cs`, `ContosoDashboard.ScanWorker/Program.cs`, and `ContosoDashboard.ScanWorker/host.json`
-- [ ] T026 [P] Implement queue and poison triggers plus the scanner adapter contract in `ContosoDashboard.ScanWorker/Functions/DocumentScanFunction.cs`, `ContosoDashboard.ScanWorker/Functions/PoisonScanFunction.cs`, `ContosoDashboard.ScanWorker/Services/IDocumentScanner.cs`, and `ContosoDashboard.ScanWorker/Services/LocalDocumentScanner.cs`
-- [ ] T027 [P] Add test host setup with SQLite in-memory, temporary private roots, fake scanner, and queue-compatible test configuration in `ContosoDashboard.Tests/TestHost.cs`, `ContosoDashboard.Tests/TestDbContext.cs`, and `ContosoDashboard.Tests/ContosoDashboard.Tests.csproj`
+- [ ] T025 [P] Implement a background scan-job processor and isolated worker host in `ContosoDashboard.ScanWorker/Services/ScanJobProcessor.cs`, `ContosoDashboard.ScanWorker/Program.cs`, and `ContosoDashboard.ScanWorker/host.json`
+- [ ] T026 [P] Implement Azure Queue and poison triggers in `ContosoDashboard.ScanWorker/Functions/DocumentScanFunction.cs` and `ContosoDashboard.ScanWorker/Functions/PoisonScanFunction.cs`, referencing the shared scanner contract and adapter from `ContosoDashboard.DocumentScanning/`
+- [ ] T027 [P] Add test host setup with SQLite in-memory, temporary private roots, fake shared scanner, and queue-compatible test configuration in `ContosoDashboard.Tests/TestHost.cs`, `ContosoDashboard.Tests/TestDbContext.cs`, and `ContosoDashboard.Tests/ContosoDashboard.Tests.csproj`
 - [ ] T028 [P] Add migration/adoption tests and existing-data preservation checks in `ContosoDashboard.Tests/Services/MigrationTests.cs`
 - [ ] T029 [P] Add data-model constraint tests covering `Document.Title` 255 characters, `Document.Description` 2,000 characters, category allowlist, `Document.FileSizeBytes` 25 MiB maximum, storage key uniqueness, and normalized tags in `ContosoDashboard.Tests/Services/DocumentConstraintTests.cs`
 - [ ] T030 [P] Add authorization matrix tests for owner/admin/team lead/project manager/project/direct share/current department/revoked share behavior in `ContosoDashboard.Tests/Services/DocumentAuthorizationTests.cs`
@@ -64,33 +64,33 @@
 
 ## Phase 3: User Story 1 - Upload and Organize Documents (Priority: P1) 🎯 MVP
 
-**Goal**: Authenticated employees can upload, validate, scan or explicitly bypass only when policy says NotRequired, list, sort, filter, and safely isolate accepted documents.
+**Goal**: Authenticated employees can upload, validate and scan every file inline or in the background according to configuration, then list, sort, filter, and safely isolate accepted documents.
 
 **Independent Test**: Upload supported and invalid files as an authenticated user, verify per-file outcomes and private availability, then verify list sorting/filtering and private-document isolation.
 
 ### Tests for User Story 1
 
-- [ ] T031 [P] [US1] Add upload policy tests for absent=false default, malformed explicit configuration, true capture, and policy snapshot stability in `ContosoDashboard.Tests/Services/DocumentScanConfigurationTests.cs`
+- [ ] T031 [P] [US1] Add scan-mode configuration tests for absent=false/inline default, malformed explicit configuration, both mode captures, and immutable generation policy in `ContosoDashboard.Tests/Services/DocumentScanConfigurationTests.cs`
 - [ ] T032 [P] [US1] Add upload validation/persistence tests for allowlisted content, 25 MiB boundary, title/category, and independent batch outcomes in `ContosoDashboard.Tests/Services/DocumentUploadTests.cs`
-- [ ] T033 [P] [US1] Add NotRequired/Clean distinction, scan-job absence, pending/unavailable, malicious, failed, and stale-generation tests in `ContosoDashboard.Tests/Services/DocumentScanStateTests.cs`
+- [ ] T033 [P] [US1] Add inline/background mode, synchronous response, mandatory clean-before-available, background-job absence/presence, pending/unavailable, malicious, timeout, scanner-unavailable, failed, and stale-generation tests in `ContosoDashboard.Tests/Services/DocumentScanStateTests.cs`
 - [ ] T034 [P] [US1] Add list/filter/sort authorization tests for 500-document scale and private-document isolation in `ContosoDashboard.Tests/Services/DocumentListTests.cs`
 
 ### Implementation for User Story 1
 
 - [ ] T035 [US1] Implement server-authoritative metadata validation in `ContosoDashboard/Services/DocumentService.cs` from data-model.md for `Document.Title`, `Document.Description`, `Document.Category`, `Document.OriginalFileName`, `Document.ContentType`, and `Document.FileSizeBytes`
 - [ ] T036 [P] [US1] Implement allowlist and content-signature validation, GUID storage-key generation, private staging, and 25 MiB streaming limits in `ContosoDashboard/Services/DocumentUploadValidator.cs` and `ContosoDashboard/Services/LocalFileStorageService.cs`
-- [ ] T037 [US1] Capture `isDocumentScanEnabled` once during upload acceptance and persist the immutable generation policy in `ContosoDashboard/Services/DocumentService.cs`; malformed explicit configuration must error rather than bypass
-- [ ] T038 [US1] Implement the false-policy `Available/NotRequired` transaction in `ContosoDashboard/Services/DocumentService.cs`: validate, stage to accepted storage, write audit `ScanNotRequired`, create no job/outbox, and return normal availability
-- [ ] T039 [US1] Implement the true-policy `PendingScan` transaction in `ContosoDashboard/Services/DocumentService.cs`: quarantine bytes, persist generation/job/outbox, and return “submitted/pending scan” without exposing metadata
+- [ ] T037 [US1] Capture `isBackgroundScanEnabled` once during upload acceptance and persist immutable `ScanExecutionMode` per generation in `ContosoDashboard/Services/DocumentService.cs`; malformed explicit configuration must error
+- [ ] T038 [US1] Implement the false/inline upload path in `ContosoDashboard/Services/DocumentService.cs`: validate, quarantine, synchronously scan through the shared scanner, promote/persist only when clean, return the final per-file result, and create no queue job/outbox
+- [ ] T039 [US1] Implement the true/background upload path in `ContosoDashboard/Services/DocumentService.cs`: quarantine bytes, persist `PendingScan` with generation/job/outbox, and return “submitted/pending scan” without exposing metadata
 - [ ] T040 [US1] Implement rollback/orphan cleanup for staging, database, and promotion partial failures in `ContosoDashboard/Services/DocumentService.cs` and `ContosoDashboard/Services/LocalFileStorageService.cs`
-- [ ] T041 [US1] Implement clean/malicious/indeterminate/failed worker transitions and atomic quarantine promotion in `ContosoDashboard.ScanWorker/Services/ScanJobProcessor.cs`, preserving `NotRequired` as a separate state
-- [ ] T042 [P] [US1] Implement scan-job status query in `ContosoDashboard/Services/DocumentService.cs`, restricted to uploader or administrator and always excluding pending/rejected/failed document content
+- [ ] T041 [US1] Implement malicious/indeterminate/failed background worker transitions and atomic quarantine promotion in `ContosoDashboard.ScanWorker/Services/ScanJobProcessor.cs`; only a generation-matched clean result becomes available
+- [ ] T042 [P] [US1] Implement background scan-job status query in `ContosoDashboard/Services/DocumentService.cs`, restricted to uploader or administrator and always excluding pending/rejected/failed document content
 - [ ] T043 [US1] Implement document list, sorting, category/project/date filters, and five-recent-document query in `ContosoDashboard/Services/DocumentService.cs`
 - [ ] T044 [P] [US1] Build the upload form and per-file progress/error UI in `ContosoDashboard/Pages/Documents.razor`, with no more than three initiation actions
 - [ ] T045 [P] [US1] Build document list/filter/sort UI and distinct pending/rejected/failed status presentation in `ContosoDashboard/Pages/Documents.razor`
 - [ ] T046 [US1] Register document page navigation and services/endpoints in `ContosoDashboard/Program.cs` and `ContosoDashboard/Shared/NavMenu.razor`
 
-**Checkpoint**: User Story 1 works independently: valid uploads can be available with NotRequired or Clean status, invalid/pending/rejected/failed files remain unavailable, and lists/filtering work.
+**Checkpoint**: User Story 1 works independently: only clean-scanned uploads become available; inline uploads return final results, background uploads may remain pending, and invalid/pending/rejected/failed files remain unavailable.
 
 ---
 
@@ -216,14 +216,14 @@
 - [ ] T082 [P] Add outbox replay and queue outage tests in `ContosoDashboard.Tests/Queue/ScanOutboxTests.cs`
 - [ ] T083 [P] Add duplicate delivery, worker lease/replay, stale-generation, and idempotent terminal-state tests in `ContosoDashboard.Tests/ScanWorker/ScanJobProcessorTests.cs`
 - [ ] T084 [P] Add malicious, indeterminate, timeout, scanner unavailable, poison, unknown-version, missing-payload, and cleanup-retention tests in `ContosoDashboard.Tests/ScanWorker/ScanOutcomeTests.cs`
-- [ ] T085 [P] Add flag-change, false-policy, true-policy, and worker-policy independence tests in `ContosoDashboard.Tests/ScanWorker/DocumentScanPolicyTests.cs`
+- [ ] T085 [P] Add inline/background mode-change, immutable generation mode, synchronous completion, and worker-policy independence tests in `ContosoDashboard.Tests/ScanWorker/DocumentScanPolicyTests.cs`
 - [ ] T086 Implement stable scan-job claiming, expiring leases, generation checks, conditional transitions, and duplicate/terminal no-ops in `ContosoDashboard.ScanWorker/Services/ScanJobProcessor.cs`
 - [ ] T087 Implement bounded indeterminate/transient retry, malicious terminal rejection, exhausted poison failure, and restricted payload cleanup in `ContosoDashboard.ScanWorker/Functions/DocumentScanFunction.cs` and `ContosoDashboard.ScanWorker/Functions/PoisonScanFunction.cs`
 - [ ] T088 [P] Configure queue visibility, maximum delivery, retry/backoff, poison trigger, scanner timeout, cleanup retention, and private-root settings in `ContosoDashboard.ScanWorker/host.json` and `ContosoDashboard.ScanWorker/appsettings.json`
 - [ ] T089 [P] Add ASP.NET Core test-host tests for every file endpoint, non-disclosing forbidden/not-found responses, anti-sniffing headers, and private-path non-disclosure in `ContosoDashboard.Tests/Endpoints/DocumentFileAccessTests.cs`
 - [ ] T090 [P] Add performance and scale checks for 500-document lists, authorized searches, and 25 MiB upload/preview targets in `ContosoDashboard.Tests/Performance/DocumentPerformanceTests.cs`
-- [ ] T091 [P] Add Azure deployment smoke/manual verification instructions for queue, database, scanner, and shared quarantine mount in `specs/001-document-management/quickstart.md`
-- [ ] T092 [P] Review UI labels and status text to distinguish `NotRequired` from `Clean`, and keep pending/rejected/failed states unavailable in `ContosoDashboard/Pages/Documents.razor` and `ContosoDashboard/Pages/SharedDocuments.razor`
+- [ ] T091 [P] Add background-mode Azure deployment smoke/manual verification instructions for queue, database, scanner, and shared quarantine mount in `specs/001-document-management/quickstart.md`
+- [ ] T092 [P] Review UI labels/status text for synchronous final outcomes and background pending/clean/rejected/failed states; keep all non-clean states unavailable in `ContosoDashboard/Pages/Documents.razor` and `ContosoDashboard/Pages/SharedDocuments.razor`
 - [ ] T093 [P] Review and document backup, migration, rollback, private-root permissions, recovery limitations, and secret/configuration handling in `specs/001-document-management/quickstart.md`
 - [ ] T094 Run build and test validation, update affected documentation, and remove only rejected/failed staging payloads or temporary test artifacts in `ContosoDashboard/`, `ContosoDashboard.ScanWorker/`, `ContosoDashboard.Tests/`, and `specs/001-document-management/quickstart.md`
 
@@ -233,8 +233,8 @@
 
 ### Phase Dependencies
 
-- **Setup (Phase 1)**: No dependencies, but T001 and T002 are mandatory approval/alignment gates before implementation.
-- **Foundational (Phase 2)**: Depends on Setup, especially T001-T002, and blocks every user story.
+- **Setup (Phase 1)**: No dependencies. T002 is a consistency gate; T001 is required before enabling the Azure background deployment profile.
+- **Foundational (Phase 2)**: Depends on Setup and blocks every user story.
 - **User Stories (Phases 3-8)**: Depend on Foundational completion. They may proceed in parallel after that phase.
 - **Worker Reliability (Phase 9)**: Depends on the foundational worker/outbox implementation and relevant user-story upload/worker tasks.
 - **Polish/validation**: Final phase is complete after all desired stories and worker reliability tasks pass.
@@ -254,13 +254,13 @@
 - Models and constraints before services.
 - Services before pages/endpoints.
 - Core implementation before integration and story checkpoint.
-- Worker outcome/lease behavior must precede its story upload-state UI checkpoint.
+- Inline outcome handling and background worker outcome/lease behavior must precede the upload-state UI checkpoint.
 
 ---
 
 ## Parallel Opportunities
 
-- T003-T008 in Setup can run after the T001-T002 approval/alignment gates.
+- T003-T008 in Setup can run after cross-artifact consistency; background deployment configuration can be enabled after T001 approval.
 - T009-T030 in Foundation: migration, models, storage interfaces, authorization, worker host, and test setup may run in parallel once schema ownership is assigned.
 - In US1, T031-T034 tests can run in parallel; T036, T042, T044, and T045 are independent file-level work where marked.
 - In US2, project/task tests and page updates can run independently once shared document services exist.
@@ -282,8 +282,8 @@ Complete T035-T041 before finalizing T043/T046 integration checkpoints.
 
 1. Complete T001-T030, including approval/alignment gates and foundational infrastructure.
 2. Complete T031-T046 for User Story 1.
-3. **STOP and VALIDATE**: independently test NotRequired versus Clean, pending/rejected/failed invisibility, list/filter/sort, and private file access.
-4. Deploy/demo only after scan-required queue/worker behavior and default false uploads are verified.
+3. **STOP and VALIDATE**: test inline synchronous completion, background pending-to-terminal behavior, non-clean invisibility, list/filter/sort, and private file access.
+4. Verify default false uses inline scanning. Enable the Azure background deployment only after T001 approval and queue/worker smoke tests.
 
 ### Incremental Delivery
 
@@ -294,7 +294,7 @@ Complete T035-T041 before finalizing T043/T046 integration checkpoints.
 
 ### Parallel Team Strategy
 
-1. Team completes Setup and Foundational together, keeping T001-T002 as required gates.
+1. Team completes Setup and Foundational together; obtain T001 approval before enabling background deployment.
 2. Developer A: US1 plus worker policy/outcome integration.
 3. Developer B: US2 and US3 project/task/search/manage UI.
 4. Developer C: US4-US6 sharing, dashboard/reporting, and recovery.
@@ -305,7 +305,6 @@ Complete T035-T041 before finalizing T043/T046 integration checkpoints.
 - [P] tasks = different files, no dependencies
 - [Story] label maps task to a specific user story for traceability
 - Each user story is independently completable and testable
-- Pending/rejected/failed scan-required generations must remain unavailable and absent from normal document lists/search/read endpoints
-- `NotRequired` must never be reported or audited as `Clean`
-- Malformed explicit scan configuration must fail visibly; only absence uses the false default
-- Worker processing follows persisted generation policy, never the current flag
+- Every file generation must be scanned; pending/rejected/failed generations remain unavailable and absent from normal document lists/search/read endpoints
+- Malformed explicit scan-mode configuration must fail visibly; only absence uses the false/inline default
+- Worker processing follows persisted generation mode/job state, not the current flag

@@ -42,8 +42,9 @@ in the user's document list, and verify sorting, filtering, and validation behav
 
 1. **Given** an authenticated user and supported files within the size limit,
    **When** the user supplies a title and category and uploads the files,
-   **Then** each accepted document is listed with its metadata and the user receives
-   progress and completion feedback.
+   **Then** each file is scanned before it becomes available, the user receives
+   progress and completion feedback, and any background scan is reported as pending
+   until it completes.
 2. **Given** a file is unsupported, exceeds the size limit, or fails malware scanning,
    **When** the user uploads it, **Then** the file is rejected with a clear reason and
    it is not made available as a document.
@@ -52,6 +53,12 @@ in the user's document list, and verify sorting, filtering, and validation behav
    category, project, or date range.
 4. **Given** a user requests another person's private document, **When** they browse
    or search, **Then** the document is not disclosed unless the user has permission.
+5. **Given** background scanning is disabled and a local scanner is configured,
+   **When** the user uploads a file, **Then** the request completes only after an
+   inline scan returns clean; non-clean results remain unavailable and are reported.
+6. **Given** background scanning is enabled, **When** the user uploads a file,
+   **Then** the file remains pending and unavailable until a background worker records
+   a clean scan; a queue or worker failure does not expose it.
 
 ---
 
@@ -217,9 +224,10 @@ available again while a permanently deleted document remains absent.
   Word, Excel, PowerPoint, plain-text, JPEG, or PNG formats.
 - **FR-002**: The system MUST reject each file larger than 25 MB and clearly explain
   the rejection.
-- **FR-003**: The system MUST scan each uploaded file for malware before accepting it
-  as an available document. If scanning fails or reports malware, the document MUST
-  remain unavailable and the user MUST receive an error.
+- **FR-003**: The system MUST scan every uploaded file for malware before accepting it
+  as an available document. If scanning fails, is indeterminate, or reports malware,
+  the document MUST remain unavailable and the user MUST receive an explicit error or
+  terminal status.
 - **FR-004**: A document MUST have a title and one category selected from Project
   Documents, Team Resources, Personal Files, Reports, Presentations, or Other.
 - **FR-005**: A user MUST be able to provide an optional description, project
@@ -278,12 +286,20 @@ available again while a permanently deleted document remains absent.
 - **FR-022**: Document content MUST NOT be publicly accessible. All document list,
   search, preview, download, edit, replacement, sharing, and deletion actions MUST
   enforce the requester's current authorization.
-- **FR-023**: The feature MUST work offline without sending documents to cloud
-  services.
+- **FR-023**: The feature MUST support offline operation when background scanning is
+  disabled, using a configured local scanner. When background scanning is enabled, the
+  feature may use its configured queue and worker services, but MUST NOT put document
+  content, original filenames, or filesystem paths in queue messages. A document MUST
+  remain unavailable until a clean scan completes.
 - **FR-024**: Administrators MUST be able to restore document content and metadata
   after unintentional loss or corruption from an available recovery copy. Restored
   documents MUST use current authorization relationships. Recovery MUST NOT restore
   documents permanently deleted by user confirmation.
+- **FR-025**: The system MUST use the configured scan execution mode for each new file
+  generation. In inline mode, the upload request MUST scan the staged file
+  synchronously and report its final outcome. In background mode, the system MUST
+  queue scanning and report the file as pending until scanning completes. The selected
+  mode MUST remain fixed for that generation if configuration changes later.
 
 ### Key Entities
 
@@ -337,8 +353,11 @@ available again while a permanently deleted document remains absent.
   interval.
 - If an upload batch contains invalid files, valid files may complete independently;
   each file's outcome is reported separately.
-- The training release remains offline-capable and is not certified as production
-  ready. The stakeholder's 8-10 week timeline is a planning target, not a feature
-  acceptance criterion.
+- `isBackgroundScanEnabled` defaults to false. The false mode uses the configured
+  local scanner inline; the true mode requires the configured queue and background
+  worker. The default inline-scan profile remains offline-capable when its local
+  scanner is available. The training release is not certified as production ready.
+  The stakeholder's 8-10 week timeline is a planning target, not a feature acceptance
+  criterion.
 - The three-month adoption and security measures are evaluated after release using
   active dashboard users and recorded document activity.

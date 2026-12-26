@@ -1,18 +1,19 @@
 # Research: Document Upload and Management
 
-**Date**: 2026-12-23
+**Date**: 2026-12-25
 **Scope**: Resolve design choices required by the approved feature specification.
 
 ## Decision: Local file storage with a private staging area
 
 **Decision**: Store accepted files outside web-accessible paths under a configurable
 local root. Generate an opaque unique storage key; keep the original file name only as
-display/download metadata. Stage files in a private quarantine directory, enforce
-server-side size and extension checks, scan them, and only then promote clean files to
-the accepted store.
+display/download metadata. Stage files in a private quarantine directory, enforce server-side size and extension
+checks, scan every file, and only then promote clean files to the accepted store.
+`isBackgroundScanEnabled=false` scans inline in the upload request; true queues work
+for an Azure Functions worker.
 
-**Rationale**: The application is offline-first and the feature explicitly requires
-local filesystem storage. Microsoft ASP.NET Core guidance recommends dedicated
+**Rationale**: The default profile is offline-first and the feature requires private
+filesystem storage. Microsoft ASP.NET Core guidance recommends dedicated
 non-web-root upload storage, app-generated filenames, extension and size checks, and
 malware scanning before storing uploaded content.
 
@@ -22,41 +23,53 @@ malware scanning before storing uploaded content.
   files without authorization.
 - Use submitted names as paths: rejected because names are user-controlled and may
   collide or contain path manipulation.
-- Send uploads to a cloud scanner/storage provider: rejected because cloud services
-  violate the offline training constraint.
+- Store uploads in a cloud-backed public container: rejected because document content
+  must remain private and background queue messages need contain identifiers only.
 
 **Reference**: [Upload files in ASP.NET Core](https://learn.microsoft.com/en-us/aspnet/core/mvc/models/file-uploads?view=aspnetcore-10.0)
 
-## Decision: Local, configurable malware scanner; fail closed
+## Decision: Required malware scanning with inline and background modes
 
-**Decision**: Define a narrow scanner interface with a Windows local-engine adapter
-configured by an operator. The adapter reports clean, malicious, or indeterminate.
-Accept only a clean result. Missing configuration, timeout, scanner failure, or
-indeterminate results reject the upload, remove the staged payload, and display a
-clear error. Keep signatures and scanner operation local; the application sends no
-file content off-device. Tests use a deterministic fake scanner.
+**Decision**: Define a shared scanner interface and a Windows local-engine adapter
+usable by both the web application and background worker. Capture
+`isBackgroundScanEnabled` once per file generation; default false scans inline and
+returns a final outcome, while true persists a pending job and queues background
+processing. In either mode, only a clean result permits availability. Malware,
+indeterminate results, timeout, missing scanner, or scanner failure keep the file
+unavailable and return an explicit error or terminal status. Use a deterministic fake
+scanner in tests.
 
 **Rationale**: File extension, MIME type, and signature validation do not establish
-that a file is malware-free. The project does not include a scanner package or
-service. Microsoft's MpCmdRun documentation describes a Windows-only command-line
-scanner and says it must run in an elevated command prompt; therefore the application
-must not assume it can safely launch this tool under the normal web process identity.
-The deployment must verify an approved local scanning method and its permissions.
+that a file is malware-free. Scanning is mandatory regardless of execution mode. The
+project does not include a scanner package or service. Microsoft's MpCmdRun
+documentation describes a Windows-only command-line scanner and says it must run in
+an elevated command prompt; therefore neither web app nor worker may assume it can
+safely launch this tool under its normal process identity. The deployment must verify
+an approved local scanning method and its permissions.
 
 **Alternatives considered**:
 
 - Treat extension or MIME validation as a malware scan: rejected; it does not scan
   content.
-- Call a remote scanning service: rejected by offline/no-cloud requirements.
+- Treat the scan-mode flag as a malware-scanning bypass: rejected because every
+  uploaded generation must be scanned before availability.
 - Run MpCmdRun directly without checking process permissions: rejected because the
   published command-line usage requires elevation, which should not be granted to the
   web application implicitly.
-- Allow uploads when the scanner is unavailable: rejected because that would violate
-  the mandatory scan requirement and could misrepresent safety.
+- Make Azure Queue Storage mandatory for every upload: rejected because inline mode
+  must remain usable offline without the Function host or queue.
 
-**Deployment limitation**: A local scanner and current offline signatures are
-prerequisites. On a machine without a usable scanner, the feature deliberately cannot
-accept uploads. This is a safe failure, not a scanner bypass.
+**Deployment limitation**: Both modes require a usable scanner. Inline mode requires
+the scanner in the web process environment. Background mode additionally requires
+Azure Queue Storage, a running Functions worker, and shared private quarantine access.
+If any scanner dependency is unavailable, the affected upload cannot become available;
+there is no bypass mode.
+
+**Configuration behavior**: `isBackgroundScanEnabled` defaults to false in
+`ContosoDashboard/appsettings.json`. Missing configuration uses false; malformed
+explicit values are errors, not a fallback. Capture the chosen mode per generation so
+configuration changes affect only later uploads and cannot bypass or strand in-flight
+work. Queue messages contain only a schema version and opaque scan-job ID.
 
 **References**:
 

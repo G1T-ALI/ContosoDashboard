@@ -33,3 +33,8 @@
 
 - All specification-quality items were reviewed and pass. This checklist evaluates
   requirements quality, not implementation completion.
+- Every upload requires a clean scan: the default `isBackgroundScanEnabled=false`
+  profile scans inline, while true queues background work. The mode is captured per
+  generation; neither mode makes content available before a clean result.
+- Offline operation is supported by the default inline profile. The optional
+  background profile requires its configured queue and worker deployment.
